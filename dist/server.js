@@ -237,11 +237,174 @@ authRouter.post("/signup", authController.signup);
 authRouter.post("/login", authController.login);
 var auth_routes_default = authRouter;
 
+// src/modules/events/event.routes.ts
+import { Router as Router2 } from "express";
+
+// src/modules/events/event.service.ts
+var createEvent = async (payload, organizerId) => {
+  const { title, description, category, date, location, total_seats, price } = payload;
+  const result = await pool.query(
+    `INSERT INTO events
+       (title, description, category, date, location, total_seats, available_seats, price, organizer_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)
+     RETURNING *`,
+    [
+      title,
+      description,
+      category,
+      date,
+      location,
+      total_seats,
+      price,
+      organizerId
+    ]
+  );
+  return result.rows[0];
+};
+var eventService = {
+  createEvent
+};
+
+// src/modules/events/event.validation.ts
+var isNonEmptyString2 = (value) => {
+  return typeof value === "string" && value.trim().length > 0;
+};
+var isValidDate = (value) => {
+  if (typeof value !== "string" || value.trim() === "") {
+    return false;
+  }
+  return !isNaN(new Date(value).getTime());
+};
+var isValidSeats = (value) => {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
+};
+var isValidPrice = (value) => {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+};
+var checkField = (field, value, errors) => {
+  if (field === "title" || field === "description" || field === "category" || field === "location") {
+    if (!isNonEmptyString2(value)) {
+      errors.push({ field, message: `${field} must be a non-empty string` });
+    }
+  } else if (field === "date") {
+    if (!isValidDate(value)) {
+      errors.push({ field, message: "date must be a valid date" });
+    }
+  } else if (field === "total_seats") {
+    if (!isValidSeats(value)) {
+      errors.push({
+        field,
+        message: "total_seats must be an integer greater than 0"
+      });
+    }
+  } else if (field === "price") {
+    if (!isValidPrice(value)) {
+      errors.push({ field, message: "price must be a number 0 or greater" });
+    }
+  }
+};
+var allowedFields = [
+  "title",
+  "description",
+  "category",
+  "date",
+  "location",
+  "total_seats",
+  "price"
+];
+var validateCreateEvent = (body) => {
+  const errors = [];
+  for (const field of allowedFields) {
+    checkField(field, body[field], errors);
+  }
+  if (errors.length > 0) {
+    throw new AppError_default(400, "Validation Error", errors);
+  }
+  return {
+    title: body.title,
+    description: body.description,
+    category: body.category,
+    date: body.date,
+    location: body.location,
+    total_seats: body.total_seats,
+    price: body.price
+  };
+};
+var eventValidation = { validateCreateEvent };
+
+// src/modules/events/event.controller.ts
+var createEvent2 = async (req, res, next) => {
+  try {
+    const payload = eventValidation.validateCreateEvent(req.body || {});
+    const result = await eventService.createEvent(payload, req.user.id);
+    res.status(201).json({
+      success: true,
+      message: "Event created successfully",
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+var eventController = {
+  createEvent: createEvent2
+};
+
+// src/middlewares/auth.middleware.ts
+var verifyToken2 = (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader) {
+    throw new AppError_default(401, "Unauthorized: token not found");
+  }
+  let token = authHeader;
+  if (authHeader.startsWith("Bearer ")) {
+    token = authHeader.slice(7);
+  }
+  token = token.trim();
+  if (!token) {
+    throw new AppError_default(401, "Unauthorized: token not found");
+  }
+  let decoded;
+  try {
+    decoded = jwtHelpers.verifyToken(token);
+  } catch {
+    throw new AppError_default(401, "Unauthorized: invalid or expired token");
+  }
+  if (typeof decoded === "string" || !decoded.id || !decoded.role) {
+    throw new AppError_default(401, "Unauthorized: invalid token");
+  }
+  req.user = {
+    id: Number(decoded.id),
+    role: String(decoded.role)
+  };
+  next();
+};
+var authorizedRoles = (...roles) => {
+  return (req, res, next) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      throw new AppError_default(403, "Forbidden: you don't have access");
+    }
+    next();
+  };
+};
+var authMiddleware = { verifyToken: verifyToken2, authorizedRoles };
+
+// src/modules/events/event.routes.ts
+var eventRouter = Router2();
+eventRouter.post(
+  "/",
+  authMiddleware.verifyToken,
+  authMiddleware.authorizedRoles("organizer"),
+  eventController.createEvent
+);
+var event_routes_default = eventRouter;
+
 // src/app.ts
 var app = express();
 app.use(cors());
 app.use(express.json());
 app.use("/api/v1/auth", auth_routes_default);
+app.use("/api/v1/events", event_routes_default);
 app.get("/", (req, res) => {
   res.status(200).json({
     success: true,
