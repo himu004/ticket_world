@@ -74,6 +74,18 @@ var pool = new Pool({
   connectionString: config_default.database_url
 });
 
+// src/utils/jwtHelpers.ts
+import jwt from "jsonwebtoken";
+var generateToken = (payload) => {
+  return jwt.sign(payload, config_default.jwt_secret, {
+    expiresIn: config_default.jwt_expires_in
+  });
+};
+var verifyToken = (token) => {
+  return jwt.verify(token, config_default.jwt_secret);
+};
+var jwtHelpers = { generateToken, verifyToken };
+
 // src/utils/passwordHelpers.ts
 import bcrypt from "bcrypt";
 var hashPassword = async (plainPassword) => {
@@ -105,8 +117,37 @@ var signup = async (payload) => {
   );
   return result.rows[0];
 };
+var login = async (payload) => {
+  const { email, password } = payload;
+  const result = await pool.query(
+    "SELECT * FROM users WHERE email = $1",
+    [email]
+  );
+  const user = result.rows[0];
+  if (!user) {
+    throw new AppError_default(401, "Invalid email or password");
+  }
+  const isPasswordMatched = await passwordHelpers.compareHash(
+    password,
+    user.password
+  );
+  if (!isPasswordMatched) {
+    throw new AppError_default(401, "Invalid email or password");
+  }
+  const token = jwtHelpers.generateToken({ id: user.id, role: user.role });
+  return {
+    token,
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role
+    }
+  };
+};
 var authService = {
-  signup
+  signup,
+  login
 };
 
 // src/modules/auth/auth.validation.ts
@@ -143,7 +184,23 @@ var validateSignup = (body) => {
     role: body.role || "attendee"
   };
 };
-var authValidation = { validateSignup };
+var validateLogin = (body) => {
+  const errors = [];
+  if (!isValidEmail(body.email)) {
+    errors.push({ field: "email", message: "A valid email is required" });
+  }
+  if (!isNonEmptyString(body.password)) {
+    errors.push({ field: "password", message: "Password is required" });
+  }
+  if (errors.length > 0) {
+    throw new AppError_default(400, "Validation Error", errors);
+  }
+  return {
+    email: body.email.trim(),
+    password: body.password
+  };
+};
+var authValidation = { validateSignup, validateLogin };
 
 // src/modules/auth/auth.controller.ts
 var signup2 = async (req, res, next) => {
@@ -159,11 +216,25 @@ var signup2 = async (req, res, next) => {
     next(error);
   }
 };
-var authController = { signup: signup2 };
+var login2 = async (req, res, next) => {
+  try {
+    const payload = authValidation.validateLogin(req.body || {});
+    const result = await authService.login(payload);
+    res.status(200).json({
+      success: true,
+      message: "Login successful",
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+var authController = { signup: signup2, login: login2 };
 
 // src/modules/auth/auth.routes.ts
 var authRouter = Router();
 authRouter.post("/signup", authController.signup);
+authRouter.post("/login", authController.login);
 var auth_routes_default = authRouter;
 
 // src/app.ts

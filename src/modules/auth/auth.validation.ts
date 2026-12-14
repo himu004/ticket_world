@@ -1,5 +1,5 @@
 import AppError, { FieldError } from "../../utils/AppError";
-import { ISignupPayload } from "./auth.interface";
+import { ILoginPayload, ISignupPayload } from "./auth.interface";
 
 const isNonEmptyString = (value: unknown) => {
   return typeof value === "string" && value.trim().length > 0;
@@ -44,4 +44,24 @@ const validateSignup = (body: any): ISignupPayload => {
   };
 };
 
-export const authValidation = { validateSignup };
+const validateLogin = (body: any): ILoginPayload => {
+  const errors: FieldError[] = [];
+
+  if (!isValidEmail(body.email)) {
+    errors.push({ field: "email", message: "A valid email is required" });
+  }
+  if (!isNonEmptyString(body.password)) {
+    errors.push({ field: "password", message: "Password is required" });
+  }
+
+  if (errors.length > 0) {
+    throw new AppError(400, "Validation Error", errors);
+  }
+
+  return {
+    email: body.email.trim(),
+    password: body.password,
+  };
+};
+
+export const authValidation = { validateSignup, validateLogin };
