@@ -6,6 +6,51 @@
 // src/app.ts
 import express from "express";
 import cors from "cors";
+
+// src/utils/AppError.ts
+var AppError = class extends Error {
+  statusCode;
+  errors;
+  constructor(statusCode, message, errors) {
+    super(message);
+    this.statusCode = statusCode;
+    if (errors) {
+      this.errors = errors;
+    }
+  }
+};
+var AppError_default = AppError;
+
+// src/middlewares/globalErrorHandler.ts
+var globalErrorHandler = (err, req, res, next) => {
+  let statusCode = 500;
+  let message = "Internal Server Error";
+  let errors = void 0;
+  if (err instanceof AppError_default) {
+    statusCode = err.statusCode;
+    message = err.message;
+    errors = err.errors;
+  } else if (err.type === "entity.parse.failed") {
+    statusCode = 400;
+    message = "Invalid JSON body";
+  } else if (err.code === "23505") {
+    statusCode = 409;
+    message = "Email already registered";
+  } else if (err.code === "23514" || err.code === "22P02") {
+    statusCode = 400;
+    message = "Invalid input data";
+  } else {
+    console.error(err);
+  }
+  res.status(statusCode).json({
+    success: false,
+    message,
+    ...errors ? { errors } : {}
+  });
+};
+var globalErrorHandler_default = globalErrorHandler;
+
+// src/app.ts
 var app = express();
 app.use(cors());
 app.use(express.json());
@@ -16,6 +61,13 @@ app.get("/", (req, res) => {
     data: null
   });
 });
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `Route not found - ${req.originalUrl}`
+  });
+});
+app.use(globalErrorHandler_default);
 var app_default = app;
 
 // src/config/index.ts
