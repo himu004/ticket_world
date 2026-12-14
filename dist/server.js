@@ -50,10 +50,127 @@ var globalErrorHandler = (err, req, res, next) => {
 };
 var globalErrorHandler_default = globalErrorHandler;
 
+// src/modules/auth/auth.routes.ts
+import { Router } from "express";
+
+// src/config/db.ts
+import pg from "pg";
+
+// src/config/index.ts
+import dotenv from "dotenv";
+import path from "path";
+dotenv.config({ path: path.join(process.cwd(), ".env") });
+var config = {
+  port: process.env.PORT || 5e3,
+  database_url: process.env.DATABASE_URL,
+  jwt_secret: process.env.JWT_SECRET,
+  jwt_expires_in: process.env.JWT_EXPIRES_IN || "7d"
+};
+var config_default = config;
+
+// src/config/db.ts
+var { Pool } = pg;
+var pool = new Pool({
+  connectionString: config_default.database_url
+});
+
+// src/utils/passwordHelpers.ts
+import bcrypt from "bcrypt";
+var hashPassword = async (plainPassword) => {
+  return await bcrypt.hash(plainPassword, 10);
+};
+var compareHash = async (plainPassword, hashedPassword) => {
+  return await bcrypt.compare(plainPassword, hashedPassword);
+};
+var passwordHelpers = {
+  hashPassword,
+  compareHash
+};
+
+// src/modules/auth/auth.service.ts
+var signup = async (payload) => {
+  const { name, email, password, role } = payload;
+  const existing = await pool.query("SELECT id FROM users WHERE email = $1", [
+    email
+  ]);
+  if (existing.rows.length > 0) {
+    throw new AppError_default(409, "Email already registered");
+  }
+  const hashedPassword = await passwordHelpers.hashPassword(password);
+  const result = await pool.query(
+    `INSERT INTO users (name, email, password, role)
+     VALUES ($1, $2, $3, $4)
+     RETURNING id, name, email, role, created_at, updated_at`,
+    [name, email, hashedPassword, role]
+  );
+  return result.rows[0];
+};
+var authService = {
+  signup
+};
+
+// src/modules/auth/auth.validation.ts
+var isNonEmptyString = (value) => {
+  return typeof value === "string" && value.trim().length > 0;
+};
+var isValidEmail = (value) => {
+  return typeof value === "string" && /^\S+@\S+\.\S+$/.test(value);
+};
+var validateSignup = (body) => {
+  const errors = [];
+  if (!isNonEmptyString(body.name)) {
+    errors.push({ field: "name", message: "Name is required" });
+  }
+  if (!isValidEmail(body.email)) {
+    errors.push({ field: "email", message: "A valid email is required" });
+  }
+  if (!isNonEmptyString(body.password)) {
+    errors.push({ field: "password", message: "Password is required" });
+  }
+  if (body.role !== void 0 && body.role !== "attendee" && body.role !== "organizer") {
+    errors.push({
+      field: "role",
+      message: "Role must be attendee or organizer"
+    });
+  }
+  if (errors.length > 0) {
+    throw new AppError_default(400, "Validation Error", errors);
+  }
+  return {
+    name: body.name.trim(),
+    email: body.email.trim(),
+    password: body.password,
+    role: body.role || "attendee"
+  };
+};
+var authValidation = { validateSignup };
+
+// src/modules/auth/auth.controller.ts
+var signup2 = async (req, res, next) => {
+  try {
+    const payload = authValidation.validateSignup(req.body || {});
+    const result = await authService.signup(payload);
+    res.status(201).json({
+      success: true,
+      message: "User registered successfully",
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+var authController = { signup: signup2 };
+
+// src/modules/auth/auth.routes.ts
+var authRouter = Router();
+authRouter.post("/signup", authController.signup);
+var auth_routes_default = authRouter;
+
 // src/app.ts
 var app = express();
 app.use(cors());
 app.use(express.json());
+app.use("/api/v1/auth", auth_routes_default);
 app.get("/", (req, res) => {
   res.status(200).json({
     success: true,
@@ -69,25 +186,6 @@ app.use((req, res) => {
 });
 app.use(globalErrorHandler_default);
 var app_default = app;
-
-// src/config/index.ts
-import dotenv from "dotenv";
-import path from "path";
-dotenv.config({ path: path.join(process.cwd(), ".env") });
-var config = {
-  port: process.env.PORT || 5e3,
-  database_url: process.env.DATABASE_URL,
-  jwt_secret: process.env.JWT_SECRET,
-  jwt_expires_in: process.env.JWT_EXPIRES_IN || "7d"
-};
-var config_default = config;
-
-// src/config/db.ts
-import pg from "pg";
-var { Pool } = pg;
-var pool = new Pool({
-  connectionString: config_default.database_url
-});
 
 // src/config/initdb.schema.ts
 var createTableQuery = `
