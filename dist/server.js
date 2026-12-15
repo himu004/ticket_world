@@ -261,8 +261,21 @@ var createEvent = async (payload, organizerId) => {
   );
   return result.rows[0];
 };
+var getAllEvents = async (search) => {
+  let sql = `SELECT * FROM events ORDER BY created_at DESC, id DESC`;
+  let params = [];
+  if (search) {
+    sql = `SELECT * FROM events
+           WHERE title ILIKE $1 OR description ILIKE $1
+           ORDER BY created_at DESC, id DESC`;
+    params = [`%${search}%`];
+  }
+  const result = await pool.query(sql, params);
+  return result.rows;
+};
 var eventService = {
-  createEvent
+  createEvent,
+  getAllEvents
 };
 
 // src/modules/events/event.validation.ts
@@ -346,8 +359,25 @@ var createEvent2 = async (req, res, next) => {
     next(error);
   }
 };
+var getAllEvents2 = async (req, res, next) => {
+  try {
+    let search = void 0;
+    if (typeof req.query.search === "string" && req.query.search.trim() !== "") {
+      search = req.query.search.trim();
+    }
+    const result = await eventService.getAllEvents(search);
+    res.status(200).json({
+      success: true,
+      message: "Events retrieved successfully",
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 var eventController = {
-  createEvent: createEvent2
+  createEvent: createEvent2,
+  getAllEvents: getAllEvents2
 };
 
 // src/middlewares/auth.middleware.ts
@@ -397,6 +427,7 @@ eventRouter.post(
   authMiddleware.authorizedRoles("organizer"),
   eventController.createEvent
 );
+eventRouter.get("/", eventController.getAllEvents);
 var event_routes_default = eventRouter;
 
 // src/app.ts
