@@ -372,11 +372,29 @@ var updateEvent = async (id, userId, payload) => {
   );
   return result.rows[0];
 };
+var deleteEvent = async (id, userId) => {
+  await findOwnEvent(id, userId);
+  const result = await pool.query(
+    `SELECT COUNT(*) AS total
+     FROM bookings
+     WHERE event_id = $1 AND status = 'confirmed'`,
+    [id]
+  );
+  if (Number(result.rows[0].total) > 0) {
+    throw new AppError_default(
+      400,
+      "Cannot delete an event that has confirmed bookings"
+    );
+  }
+  await pool.query("DELETE FROM events WHERE id = $1", [id]);
+  return null;
+};
 var eventService = {
   createEvent,
   getAllEvents,
   getEventById,
-  updateEvent
+  updateEvent,
+  deleteEvent
 };
 
 // src/modules/events/event.validation.ts
@@ -532,11 +550,25 @@ var updateEvent2 = async (req, res, next) => {
     next(error);
   }
 };
+var deleteEvent2 = async (req, res, next) => {
+  try {
+    const id = parseId_default(req.params.id);
+    await eventService.deleteEvent(id, req.user.id);
+    res.status(200).json({
+      success: true,
+      message: "Event deleted successfully",
+      data: null
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 var eventController = {
   createEvent: createEvent2,
   getAllEvents: getAllEvents2,
   getEventById: getEventById2,
-  updateEvent: updateEvent2
+  updateEvent: updateEvent2,
+  deleteEvent: deleteEvent2
 };
 
 // src/middlewares/auth.middleware.ts
@@ -592,6 +624,11 @@ eventRouter.patch(
   "/:id",
   authMiddleware.verifyToken,
   eventController.updateEvent
+);
+eventRouter.delete(
+  "/:id",
+  authMiddleware.verifyToken,
+  eventController.deleteEvent
 );
 var event_routes_default = eventRouter;
 

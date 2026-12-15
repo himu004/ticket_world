@@ -172,9 +172,31 @@ const updateEvent = async (
   return result.rows[0];
 };
 
+const deleteEvent = async (id: number, userId: number) => {
+  await findOwnEvent(id, userId);
+
+  const result = await pool.query(
+    `SELECT COUNT(*) AS total
+     FROM bookings
+     WHERE event_id = $1 AND status = 'confirmed'`,
+    [id],
+  );
+  if (Number(result.rows[0].total) > 0) {
+    throw new AppError(
+      400,
+      "Cannot delete an event that has confirmed bookings",
+    );
+  }
+
+  await pool.query("DELETE FROM events WHERE id = $1", [id]);
+
+  return null;
+};
+
 export const eventService = {
   createEvent,
   getAllEvents,
   getEventById,
   updateEvent,
+  deleteEvent,
 };
