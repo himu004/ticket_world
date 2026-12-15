@@ -690,8 +690,94 @@ var createBooking = async (payload, userId) => {
     client.release();
   }
 };
+var getMyBookings = async (userId) => {
+  const result = await pool.query(
+    `SELECT b.id, b.tickets_booked, b.total_price, b.status, b.created_at,
+            e.id AS event_id, e.title AS event_title,
+            e.date AS event_date, e.location AS event_location
+     FROM bookings b
+     JOIN events e ON e.id = b.event_id
+     WHERE b.attendee_id = $1
+     ORDER BY b.created_at DESC, b.id DESC`,
+    [userId]
+  );
+  const bookings = [];
+  for (const row of result.rows) {
+    bookings.push({
+      id: row.id,
+      event: {
+        id: row.event_id,
+        title: row.event_title,
+        date: row.event_date,
+        location: row.event_location
+      },
+      tickets_booked: row.tickets_booked,
+      total_price: row.total_price,
+      status: row.status,
+      created_at: row.created_at
+    });
+  }
+  return bookings;
+};
+var cancelBooking = async (bookingId, userId) => {
+  const bookingResult = await pool.query(
+    "SELECT * FROM bookings WHERE id = $1",
+    [bookingId]
+  );
+  const booking = bookingResult.rows[0];
+  if (!booking) {
+    throw new AppError_default(404, "Booking not found");
+  }
+  if (booking.attendee_id !== userId) {
+    throw new AppError_default(403, "Forbidden: this booking belongs to another user");
+  }
+  if (booking.status === "cancelled") {
+    throw new AppError_default(409, "Booking is already cancelled");
+  }
+  const eventResult = await pool.query(
+    "SELECT date FROM events WHERE id = $1",
+    [booking.event_id]
+  );
+  const event = eventResult.rows[0];
+  if (event && new Date(event.date).getTime() < Date.now()) {
+    throw new AppError_default(
+      400,
+      "Cannot cancel a booking after the event has started"
+    );
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const updated = await client.query(
+      `UPDATE bookings
+       SET status = 'cancelled', updated_at = NOW()
+       WHERE id = $1 AND status = 'confirmed'
+       RETURNING *`,
+      [bookingId]
+    );
+    const cancelledBooking = updated.rows[0];
+    if (!cancelledBooking) {
+      throw new AppError_default(409, "Booking is already cancelled");
+    }
+    await client.query(
+      `UPDATE events
+       SET available_seats = available_seats + $1, updated_at = NOW()
+       WHERE id = $2`,
+      [cancelledBooking.tickets_booked, cancelledBooking.event_id]
+    );
+    await client.query("COMMIT");
+    return cancelledBooking;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
 var bookingService = {
-  createBooking
+  createBooking,
+  getMyBookings,
+  cancelBooking
 };
 
 // src/modules/bookings/booking.validation.ts
@@ -733,8 +819,35 @@ var createBooking2 = async (req, res, next) => {
     next(error);
   }
 };
+var getMyBookings2 = async (req, res, next) => {
+  try {
+    const result = await bookingService.getMyBookings(req.user.id);
+    res.status(200).json({
+      success: true,
+      message: "Bookings retrieved successfully",
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+var cancelBooking2 = async (req, res, next) => {
+  try {
+    const id = parseId_default(req.params.id);
+    const result = await bookingService.cancelBooking(id, req.user.id);
+    res.status(200).json({
+      success: true,
+      message: "Booking cancelled successfully",
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 var bookingController = {
-  createBooking: createBooking2
+  createBooking: createBooking2,
+  getMyBookings: getMyBookings2,
+  cancelBooking: cancelBooking2
 };
 
 // src/modules/bookings/booking.routes.ts
@@ -744,6 +857,16 @@ bookingRouter.post(
   authMiddleware.verifyToken,
   authMiddleware.authorizedRoles("attendee", "organizer"),
   bookingController.createBooking
+);
+bookingRouter.get(
+  "/",
+  authMiddleware.verifyToken,
+  bookingController.getMyBookings
+);
+bookingRouter.patch(
+  "/:id/cancel",
+  authMiddleware.verifyToken,
+  bookingController.cancelBooking
 );
 var booking_routes_default = bookingRouter;
 
