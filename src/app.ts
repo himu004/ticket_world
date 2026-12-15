@@ -3,6 +3,7 @@ import cors from "cors";
 import globalErrorHandler from "./middlewares/globalErrorHandler";
 import authRouter from "./modules/auth/auth.routes";
 import eventRouter from "./modules/events/event.routes";
+import bookingRouter from "./modules/bookings/booking.routes";
 
 const app = express();
 
@@ -13,6 +14,7 @@ app.use(express.json());
 
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/events", eventRouter);
+app.use("/api/v1/bookings", bookingRouter);
 
 app.get("/", (req, res) => {
   res.status(200).json({

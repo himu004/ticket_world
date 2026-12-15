@@ -632,12 +632,128 @@ eventRouter.delete(
 );
 var event_routes_default = eventRouter;
 
+// src/modules/bookings/booking.routes.ts
+import { Router as Router3 } from "express";
+
+// src/modules/bookings/booking.service.ts
+var createBooking = async (payload, userId) => {
+  const { event_id, tickets_booked } = payload;
+  const eventResult = await pool.query(
+    "SELECT * FROM events WHERE id = $1",
+    [event_id]
+  );
+  const event = eventResult.rows[0];
+  if (!event) {
+    throw new AppError_default(404, "Event not found");
+  }
+  if (event.organizer_id === userId) {
+    throw new AppError_default(
+      403,
+      "Organizers cannot book tickets for their own events"
+    );
+  }
+  if (new Date(event.date).getTime() < Date.now()) {
+    throw new AppError_default(
+      400,
+      "Cannot book tickets for an event that has already passed"
+    );
+  }
+  if (event.available_seats < tickets_booked) {
+    throw new AppError_default(400, "Insufficient available seats for this event");
+  }
+  const totalPrice = (Number(event.price) * tickets_booked).toFixed(2);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const seatResult = await client.query(
+      `UPDATE events
+       SET available_seats = available_seats - $1, updated_at = NOW()
+       WHERE id = $2 AND available_seats >= $1
+       RETURNING id`,
+      [tickets_booked, event_id]
+    );
+    if (seatResult.rows.length === 0) {
+      throw new AppError_default(400, "Insufficient available seats for this event");
+    }
+    const bookingResult = await client.query(
+      `INSERT INTO bookings (event_id, attendee_id, tickets_booked, total_price, status)
+       VALUES ($1, $2, $3, $4, 'confirmed')
+       RETURNING *`,
+      [event_id, userId, tickets_booked, totalPrice]
+    );
+    await client.query("COMMIT");
+    return bookingResult.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+var bookingService = {
+  createBooking
+};
+
+// src/modules/bookings/booking.validation.ts
+var isPositiveInteger = (value) => {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+};
+var validateCreateBooking = (body) => {
+  const errors = [];
+  if (!isPositiveInteger(body.event_id)) {
+    errors.push({
+      field: "event_id",
+      message: "event_id must be a positive integer"
+    });
+  }
+  if (!isPositiveInteger(body.tickets_booked)) {
+    errors.push({ field: "tickets_booked", message: "Must be at least 1" });
+  }
+  if (errors.length > 0) {
+    throw new AppError_default(400, "Validation Error", errors);
+  }
+  return {
+    event_id: body.event_id,
+    tickets_booked: body.tickets_booked
+  };
+};
+var bookingValidation = { validateCreateBooking };
+
+// src/modules/bookings/booking.controller.ts
+var createBooking2 = async (req, res, next) => {
+  try {
+    const payload = bookingValidation.validateCreateBooking(req.body || {});
+    const result = await bookingService.createBooking(payload, req.user.id);
+    res.status(201).json({
+      success: true,
+      message: "Tickets booked successfully",
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+var bookingController = {
+  createBooking: createBooking2
+};
+
+// src/modules/bookings/booking.routes.ts
+var bookingRouter = Router3();
+bookingRouter.post(
+  "/",
+  authMiddleware.verifyToken,
+  authMiddleware.authorizedRoles("attendee", "organizer"),
+  bookingController.createBooking
+);
+var booking_routes_default = bookingRouter;
+
 // src/app.ts
 var app = express();
 app.use(cors());
 app.use(express.json());
 app.use("/api/v1/auth", auth_routes_default);
 app.use("/api/v1/events", event_routes_default);
+app.use("/api/v1/bookings", booking_routes_default);
 app.get("/", (req, res) => {
   res.status(200).json({
     success: true,
