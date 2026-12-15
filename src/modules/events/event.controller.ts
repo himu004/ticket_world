@@ -1,6 +1,7 @@
 import { RequestHandler } from "express";
 import { eventService } from "./event.service";
 import { eventValidation } from "./event.validation";
+import parseId from "../../utils/parseId";
 
 const createEvent: RequestHandler = async (req, res, next) => {
   try {
@@ -39,7 +40,23 @@ const getAllEvents: RequestHandler = async (req, res, next) => {
   }
 };
 
+const getEventById: RequestHandler = async (req, res, next) => {
+  try {
+    const id = parseId(req.params.id);
+    const result = await eventService.getEventById(id);
+
+    res.status(200).json({
+      success: true,
+      message: "Event retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const eventController = {
   createEvent,
   getAllEvents,
+  getEventById,
 };

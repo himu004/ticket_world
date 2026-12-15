@@ -273,9 +273,44 @@ var getAllEvents = async (search) => {
   const result = await pool.query(sql, params);
   return result.rows;
 };
+var getEventById = async (id) => {
+  const result = await pool.query(
+    `SELECT e.*,
+            u.name AS organizer_name,
+            u.email AS organizer_email
+     FROM events e
+     JOIN users u ON u.id = e.organizer_id
+     WHERE e.id = $1`,
+    [id]
+  );
+  const row = result.rows[0];
+  if (!row) {
+    throw new AppError_default(404, "Event not found");
+  }
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    category: row.category,
+    date: row.date,
+    location: row.location,
+    total_seats: row.total_seats,
+    available_seats: row.available_seats,
+    price: row.price,
+    organizer_id: row.organizer_id,
+    organizer: {
+      id: row.organizer_id,
+      name: row.organizer_name,
+      email: row.organizer_email
+    },
+    created_at: row.created_at,
+    updated_at: row.updated_at
+  };
+};
 var eventService = {
   createEvent,
-  getAllEvents
+  getAllEvents,
+  getEventById
 };
 
 // src/modules/events/event.validation.ts
@@ -345,6 +380,16 @@ var validateCreateEvent = (body) => {
 };
 var eventValidation = { validateCreateEvent };
 
+// src/utils/parseId.ts
+var parseId = (value) => {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new AppError_default(400, "Invalid id");
+  }
+  return id;
+};
+var parseId_default = parseId;
+
 // src/modules/events/event.controller.ts
 var createEvent2 = async (req, res, next) => {
   try {
@@ -375,9 +420,23 @@ var getAllEvents2 = async (req, res, next) => {
     next(error);
   }
 };
+var getEventById2 = async (req, res, next) => {
+  try {
+    const id = parseId_default(req.params.id);
+    const result = await eventService.getEventById(id);
+    res.status(200).json({
+      success: true,
+      message: "Event retrieved successfully",
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 var eventController = {
   createEvent: createEvent2,
-  getAllEvents: getAllEvents2
+  getAllEvents: getAllEvents2,
+  getEventById: getEventById2
 };
 
 // src/middlewares/auth.middleware.ts
@@ -428,6 +487,7 @@ eventRouter.post(
   eventController.createEvent
 );
 eventRouter.get("/", eventController.getAllEvents);
+eventRouter.get("/:id", eventController.getEventById);
 var event_routes_default = eventRouter;
 
 // src/app.ts
