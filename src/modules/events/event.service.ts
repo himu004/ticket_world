@@ -1,6 +1,10 @@
 import { pool } from "../../config/db";
 import AppError from "../../utils/AppError";
-import { ICreateEventPayload, IEvent } from "./event.interface";
+import {
+  ICreateEventPayload,
+  IEvent,
+  IUpdateEventPayload,
+} from "./event.interface";
 
 const createEvent = async (
   payload: ICreateEventPayload,
@@ -44,7 +48,6 @@ const getAllEvents = async (search?: string) => {
   return result.rows;
 };
 
-
 const getEventById = async (id: number) => {
   const result = await pool.query(
     `SELECT e.*,
@@ -83,8 +86,95 @@ const getEventById = async (id: number) => {
 };
 
 
+const findOwnEvent = async (id: number, userId: number) => {
+  const result = await pool.query<IEvent>(
+    "SELECT * FROM events WHERE id = $1",
+    [id],
+  );
+  const event = result.rows[0];
+
+  if (!event) {
+    throw new AppError(404, "Event not found");
+  }
+  if (event.organizer_id !== userId) {
+    throw new AppError(
+      403,
+      "Forbidden: you are not the organizer of this event",
+    );
+  }
+
+  return event;
+};
+
+
+const countSoldTickets = async (eventId: number) => {
+ 
+  const result = await pool.query(
+    `SELECT COALESCE(SUM(tickets_booked), 0) AS sold
+     FROM bookings
+     WHERE event_id = $1 AND status = 'confirmed'`,
+    [eventId],
+  );
+  return Number(result.rows[0].sold);
+};
+
+const updateEvent = async (
+  id: number,
+  userId: number,
+  payload: IUpdateEventPayload,
+) => {
+  await findOwnEvent(id, userId);
+
+  const setParts: string[] = [];
+  const values: unknown[] = [];
+
+  const fields: (keyof IUpdateEventPayload)[] = [
+    "title",
+    "description",
+    "category",
+    "date",
+    "location",
+    "total_seats",
+    "price",
+  ];
+
+  for (const field of fields) {
+    if (payload[field] !== undefined) {
+      values.push(payload[field]);
+      setParts.push(`${field} = $${values.length}`);
+    }
+  }
+
+  if (payload.total_seats !== undefined) {
+    const sold = await countSoldTickets(id);
+    const newAvailableSeats = payload.total_seats - sold;
+
+    if (newAvailableSeats < 0) {
+      throw new AppError(
+        400,
+        `total_seats cannot be lower than tickets already sold (${sold})`,
+      );
+    }
+
+    values.push(newAvailableSeats);
+    setParts.push(`available_seats = $${values.length}`);
+  }
+
+  setParts.push("updated_at = NOW()");
+
+  values.push(id);
+
+  const result = await pool.query<IEvent>(
+    `UPDATE events SET ${setParts.join(", ")} WHERE id = $${values.length} RETURNING *`,
+    values,
+  );
+
+  return result.rows[0];
+};
+
 export const eventService = {
   createEvent,
   getAllEvents,
-  getEventById
+  getEventById,
+  updateEvent,
 };

@@ -307,10 +307,76 @@ var getEventById = async (id) => {
     updated_at: row.updated_at
   };
 };
+var findOwnEvent = async (id, userId) => {
+  const result = await pool.query(
+    "SELECT * FROM events WHERE id = $1",
+    [id]
+  );
+  const event = result.rows[0];
+  if (!event) {
+    throw new AppError_default(404, "Event not found");
+  }
+  if (event.organizer_id !== userId) {
+    throw new AppError_default(
+      403,
+      "Forbidden: you are not the organizer of this event"
+    );
+  }
+  return event;
+};
+var countSoldTickets = async (eventId) => {
+  const result = await pool.query(
+    `SELECT COALESCE(SUM(tickets_booked), 0) AS sold
+     FROM bookings
+     WHERE event_id = $1 AND status = 'confirmed'`,
+    [eventId]
+  );
+  return Number(result.rows[0].sold);
+};
+var updateEvent = async (id, userId, payload) => {
+  await findOwnEvent(id, userId);
+  const setParts = [];
+  const values = [];
+  const fields = [
+    "title",
+    "description",
+    "category",
+    "date",
+    "location",
+    "total_seats",
+    "price"
+  ];
+  for (const field of fields) {
+    if (payload[field] !== void 0) {
+      values.push(payload[field]);
+      setParts.push(`${field} = $${values.length}`);
+    }
+  }
+  if (payload.total_seats !== void 0) {
+    const sold = await countSoldTickets(id);
+    const newAvailableSeats = payload.total_seats - sold;
+    if (newAvailableSeats < 0) {
+      throw new AppError_default(
+        400,
+        `total_seats cannot be lower than tickets already sold (${sold})`
+      );
+    }
+    values.push(newAvailableSeats);
+    setParts.push(`available_seats = $${values.length}`);
+  }
+  setParts.push("updated_at = NOW()");
+  values.push(id);
+  const result = await pool.query(
+    `UPDATE events SET ${setParts.join(", ")} WHERE id = $${values.length} RETURNING *`,
+    values
+  );
+  return result.rows[0];
+};
 var eventService = {
   createEvent,
   getAllEvents,
-  getEventById
+  getEventById,
+  updateEvent
 };
 
 // src/modules/events/event.validation.ts
@@ -378,7 +444,26 @@ var validateCreateEvent = (body) => {
     price: body.price
   };
 };
-var eventValidation = { validateCreateEvent };
+var validateUpdateEvent = (body) => {
+  const errors = [];
+  const payload = {};
+  for (const field of allowedFields) {
+    if (body[field] !== void 0) {
+      checkField(field, body[field], errors);
+      payload[field] = body[field];
+    }
+  }
+  if (errors.length > 0) {
+    throw new AppError_default(400, "Validation Error", errors);
+  }
+  if (Object.keys(payload).length === 0) {
+    throw new AppError_default(400, "Validation Error", [
+      { field: "body", message: "At least one field is required to update" }
+    ]);
+  }
+  return payload;
+};
+var eventValidation = { validateCreateEvent, validateUpdateEvent };
 
 // src/utils/parseId.ts
 var parseId = (value) => {
@@ -433,10 +518,25 @@ var getEventById2 = async (req, res, next) => {
     next(error);
   }
 };
+var updateEvent2 = async (req, res, next) => {
+  try {
+    const id = parseId_default(req.params.id);
+    const payload = eventValidation.validateUpdateEvent(req.body || {});
+    const result = await eventService.updateEvent(id, req.user.id, payload);
+    res.status(200).json({
+      success: true,
+      message: "Event updated successfully",
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 var eventController = {
   createEvent: createEvent2,
   getAllEvents: getAllEvents2,
-  getEventById: getEventById2
+  getEventById: getEventById2,
+  updateEvent: updateEvent2
 };
 
 // src/middlewares/auth.middleware.ts
@@ -488,6 +588,11 @@ eventRouter.post(
 );
 eventRouter.get("/", eventController.getAllEvents);
 eventRouter.get("/:id", eventController.getEventById);
+eventRouter.patch(
+  "/:id",
+  authMiddleware.verifyToken,
+  eventController.updateEvent
+);
 var event_routes_default = eventRouter;
 
 // src/app.ts

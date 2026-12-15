@@ -55,8 +55,25 @@ const getEventById: RequestHandler = async (req, res, next) => {
   }
 };
 
+const updateEvent: RequestHandler = async (req, res, next) => {
+  try {
+    const id = parseId(req.params.id);
+    const payload = eventValidation.validateUpdateEvent(req.body || {});
+    const result = await eventService.updateEvent(id, req.user!.id, payload);
+
+    res.status(200).json({
+      success: true,
+      message: "Event updated successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const eventController = {
   createEvent,
   getAllEvents,
   getEventById,
+  updateEvent,
 };

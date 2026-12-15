@@ -1,5 +1,5 @@
 import AppError, { FieldError } from "../../utils/AppError";
-import { ICreateEventPayload } from "./event.interface";
+import { ICreateEventPayload, IUpdateEventPayload } from "./event.interface";
 
 const isNonEmptyString = (value: unknown) => {
   return typeof value === "string" && value.trim().length > 0;
@@ -80,4 +80,28 @@ const validateCreateEvent = (body: any): ICreateEventPayload => {
   };
 };
 
-export const eventValidation = { validateCreateEvent };
+const validateUpdateEvent = (body: any): IUpdateEventPayload => {
+  const errors: FieldError[] = [];
+  const payload: any = {};
+
+  for (const field of allowedFields) {
+    if (body[field] !== undefined) {
+      checkField(field, body[field], errors);
+      payload[field] = body[field];
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new AppError(400, "Validation Error", errors);
+  }
+
+  if (Object.keys(payload).length === 0) {
+    throw new AppError(400, "Validation Error", [
+      { field: "body", message: "At least one field is required to update" },
+    ]);
+  }
+
+  return payload;
+};
+
+export const eventValidation = { validateCreateEvent, validateUpdateEvent };
