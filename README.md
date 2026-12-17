@@ -4,7 +4,7 @@ Ticket World is a backend REST API for community events and ticket bookings. Org
 
 - **Live URL:** https://ticket-world.vercel.app
 - **GitHub Repo:** https://github.com/himu004/ticket_world
-- **Interview Video:** WILL BE PROVIDED HERE AFTER RECORDING
+- **Interview Video:** https://drive.google.com/drive/folders/13Y0Y17DgMokvjnp7SqCnkvvqKEk2CEDN?usp=sharing
 
 ## Tech Stack
 
@@ -91,18 +91,18 @@ Authorization: <JWT_TOKEN>
 
 Base URL: `https://ticket-world.vercel.app/api/v1`
 
-| # | Method | Endpoint | Access |
-|---|--------|----------|--------|
-| 1 | POST | `/auth/signup` | Public |
-| 2 | POST | `/auth/login` | Public |
-| 3 | POST | `/events` | organizer |
-| 4 | GET | `/events` or `/events?search=TypeScript` | Public |
-| 5 | GET | `/events/:id` | Public |
-| 6 | PATCH | `/events/:id` | Event owner (organizer) |
-| 7 | DELETE | `/events/:id` | Event owner (organizer) |
-| 8 | POST | `/bookings` | attendee or organizer |
-| 9 | GET | `/bookings` | Any logged-in user |
-| 10 | PATCH | `/bookings/:id/cancel` | Booking owner |
+| #   | Method | Endpoint                                 | Access                  |
+| --- | ------ | ---------------------------------------- | ----------------------- |
+| 1   | POST   | `/auth/signup`                           | Public                  |
+| 2   | POST   | `/auth/login`                            | Public                  |
+| 3   | POST   | `/events`                                | organizer               |
+| 4   | GET    | `/events` or `/events?search=TypeScript` | Public                  |
+| 5   | GET    | `/events/:id`                            | Public                  |
+| 6   | PATCH  | `/events/:id`                            | Event owner (organizer) |
+| 7   | DELETE | `/events/:id`                            | Event owner (organizer) |
+| 8   | POST   | `/bookings`                              | attendee or organizer   |
+| 9   | GET    | `/bookings`                              | Any logged-in user      |
+| 10  | PATCH  | `/bookings/:id/cancel`                   | Booking owner           |
 
 ### 1. POST `/auth/signup`
 
@@ -142,7 +142,7 @@ Errors: `400` validation · `401` invalid email or password
   "date": "2027-01-10T10:00:00.000Z",
   "location": "Dhaka Tech Hub",
   "total_seats": 50,
-  "price": 1500.00
+  "price": 1500.0
 }
 ```
 
